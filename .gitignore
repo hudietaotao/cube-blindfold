@@ -1,0 +1,6 @@
+# 预览图与源文件不入库，只保留可直接部署的站点文件
+preview-*.png
+deepseek_html_*.html
+node_modules/
+.wrangler/
+.DS_Store

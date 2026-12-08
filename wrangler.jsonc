@@ -1,0 +1,9 @@
+{
+  // 仅托管静态资源（Workers Static Assets）
+  // 部署：npx wrangler deploy
+  "name": "cube-blindfold-demo",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./deploy"
+  }
+}

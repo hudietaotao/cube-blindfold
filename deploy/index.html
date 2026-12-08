@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>3D 魔方 · 盲拧 Setup 演示</title>
+<style>
+    :root {
+        --bg: #0b1020;
+        --panel: rgba(14, 20, 34, 0.94);
+        --line: rgba(255, 255, 255, 0.12);
+        --text: #e9f1fa;
+        --muted: #8fa6bd;
+        --accent: #4ad9ff;
+        --radius: 14px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body { height: 100%; }
+
+    body {
+        margin: 0;
+        background: radial-gradient(1200px 800px at 50% -10%, #16213a 0%, var(--bg) 60%);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto;   /* 舞台占满剩余空间，控制栏单独一行 */
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+
+    /* ---------- 3D 舞台：魔方只在这里，永远不会被控制栏压住 ---------- */
+    #stage { position: relative; min-height: 0; overflow: hidden; }
+    #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* 左上说明 */
+    #info {
+        position: absolute; left: 12px; top: 12px; z-index: 8;
+        max-width: min(440px, 68vw);
+        background: rgba(10, 16, 30, 0.72);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 10px 14px;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+    }
+    #info h1 {
+        margin: 0; font-size: clamp(0.95rem, 1.6vw, 1.35rem); font-weight: 600;
+        letter-spacing: 0.5px; color: #a9dcff;
+        display: flex; align-items: center; gap: 8px;
+    }
+    #infoToggle {
+        display: none; margin-left: auto; padding: 3px 10px; border-radius: 8px;
+        background: rgba(255,255,255,0.08); border: 0; color: #9fc6e6; font-size: 0.85rem;
+        font-family: inherit;
+    }
+    #info .sub { margin: 6px 0 0; font-size: 0.8rem; line-height: 1.55; color: var(--muted); }
+    #info .sub b { color: #ffd166; font-weight: 600; }
+    #info.collapsed .sub { display: none; }
+
+    /* 顶部中间：当前这一转 */
+    #moveHud {
+        position: absolute; left: 50%; top: 12px; z-index: 9;
+        transform: translateX(-50%) translateY(-12px);
+        display: flex; align-items: center; gap: 14px;
+        padding: 9px 18px; border-radius: 14px;
+        background: rgba(10, 16, 28, 0.9);
+        border: 1px solid rgba(74, 217, 255, 0.45);
+        box-shadow: 0 10px 28px rgba(0,0,0,0.5), 0 0 24px rgba(74,217,255,0.12);
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+    }
+    #moveHud.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #mhMove {
+        font-family: 'Courier New', monospace; font-size: 1.9rem; font-weight: 700;
+        color: var(--accent); min-width: 66px; text-align: center; letter-spacing: 1px;
+        text-shadow: 0 0 16px rgba(74,217,255,0.55); line-height: 1.1;
+    }
+    #moveHud .mh-body { display: flex; flex-direction: column; gap: 2px; }
+    #mhFace { font-size: 0.95rem; font-weight: 600; }
+    #mhDir { font-size: 0.78rem; color: #9fb3c8; }
+    #mhDir b { color: #ffd166; font-weight: 600; }
+    #mhStep {
+        font-size: 0.75rem; color: #7f8fa6; white-space: nowrap;
+        border-left: 1px solid rgba(255,255,255,0.16); padding-left: 12px;
+    }
+
+    /* 右上：展开编码图 */
+    #netPanel {
+        position: absolute; right: 12px; top: 12px; z-index: 8;
+        background: rgba(10, 16, 30, 0.75);
+        border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 9px 11px 11px;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+    }
+    #netPanel h2 { margin: 0 0 7px; font-size: 0.7rem; font-weight: 500; letter-spacing: 0.4px; color: #a9dcff; text-align: center; }
+    #netGrid { --cell: 56px; display: grid; grid-template-columns: repeat(4, var(--cell)); grid-template-rows: repeat(3, var(--cell)); gap: 2px; }
+    .net-cell { border: 1px solid rgba(0,0,0,0.8); border-radius: 2px; display: flex; flex-direction: column; overflow: hidden; }
+    .net-cell.empty { border-color: transparent; background: transparent; }
+    .net-row { flex: 1; display: flex; }
+    .net-ltr { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #000; line-height: 1; font-family: Arial, 'Microsoft YaHei', sans-serif; }
+    .net-ltr.buf { font-size: 8px; font-weight: 600; white-space: nowrap; font-family: 'Microsoft YaHei', sans-serif; }
+
+    /* 移动端悬浮按钮 */
+    .float-btn {
+        display: none;
+        position: absolute; right: 12px; bottom: 12px; z-index: 9;
+        padding: 10px 16px; border-radius: 999px;
+        background: rgba(16, 24, 40, 0.92); color: #bfe6ff;
+        border: 1px solid rgba(74,217,255,0.35);
+        font-size: 0.85rem; font-weight: 600; font-family: inherit;
+    }
+
+    /* 轻提示（替代 alert，不打断动画） */
+    #toast {
+        position: absolute; left: 50%; top: 46%; z-index: 14;
+        transform: translate(-50%, -50%) scale(0.96);
+        padding: 10px 18px; border-radius: 12px;
+        background: rgba(12, 18, 30, 0.94);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #dbe9f7; font-size: 0.9rem;
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    #hint {
+        position: absolute; left: 12px; bottom: 10px; z-index: 6;
+        font-size: 0.72rem; color: rgba(255,255,255,0.3); pointer-events: none;
+    }
+
+    /* ---------- 底部控制栏 ---------- */
+    #controls {
+        z-index: 20;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+        display: flex; flex-direction: column; gap: 8px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .field > span { font-size: 0.68rem; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
+    .field.grow { flex: 1 1 220px; }
+    .field.tiny input { width: 96px; }
+
+    input, select {
+        width: 100%;
+        background: rgba(0, 0, 0, 0.42);
+        border: 1px solid #38475c;
+        color: #eaf3ff;
+        border-radius: 10px;
+        padding: 9px 11px;
+        font-size: 16px;                 /* 低于 16px iOS 会自动放大页面 */
+        font-family: inherit;
+        outline: none;
+        min-height: 42px;
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(74,217,255,0.22); }
+    input[readonly] { color: #ffd166; font-family: 'Courier New', monospace; letter-spacing: 0.4px; }
+    select option { background: #16203a; color: #eaf3ff; }
+
+    .btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    button {
+        min-height: 42px;
+        padding: 9px 16px;
+        border: 0; border-radius: 10px;
+        background: #2f7cf6; color: #fff;
+        font-size: 0.95rem; font-weight: 600; font-family: inherit;
+        cursor: pointer;
+        transition: filter 0.15s, transform 0.08s;
+    }
+    button:active { transform: scale(0.97); filter: brightness(0.92); }
+    button.ghost { background: rgba(255,255,255,0.1); color: #d8e6f5; }
+    button.warn { background: #d97b22; }
+    button.ok { background: #1f9e57; }
+
+    .chk { display: flex; align-items: center; gap: 7px; font-size: 0.88rem; color: #cfe0ef; min-height: 42px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
+    .chk input { width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+
+    /* 只在手机端出现的按钮（桌面两行都可见，不需要重复） */
+    .only-narrow { display: none; }
+
+    /* 手机上的「公式 / 盲拧」切换 */
+    .tabs { display: none; gap: 6px; }
+    .tab {
+        flex: 1 1 0; min-height: 38px; border-radius: 10px;
+        background: rgba(255,255,255,0.06); color: #9fb3c8;
+        border: 1px solid transparent; font-size: 0.9rem; font-weight: 600; font-family: inherit;
+    }
+    .tab.active { background: rgba(47,124,246,0.18); color: #cfe6ff; border-color: rgba(74,217,255,0.35); }
+
+    /* ---------- 手机 / 窄屏 ---------- */
+    @media (max-width: 820px) {
+        #info { max-width: calc(100vw - 24px); padding: 6px 10px; border-radius: 999px; }
+        #info:not(.collapsed) { border-radius: var(--radius); padding: 9px 12px; }
+        #info h1 { font-size: 0.88rem; }
+        #info.collapsed .title { display: none; }
+        #infoToggle { display: inline-block; }
+
+        #moveHud {
+            top: auto; bottom: 10px;
+            transform: translateX(-50%) translateY(10px);
+            padding: 8px 14px; gap: 10px;
+        }
+        #moveHud.show { transform: translateX(-50%) translateY(0); }
+        #mhMove { font-size: 1.5rem; min-width: 48px; }
+        #mhStep { display: none; }
+        .mh-hint { display: none; }
+        #mhFace { font-size: 0.88rem; }
+        #mhDir { font-size: 0.74rem; }
+
+        #netPanel { display: none; }
+        #netPanel.show {
+            display: block;
+            right: auto; left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+        }
+        #netGrid { --cell: 46px; }
+        .net-ltr { font-size: 12px; }
+        .net-ltr.buf { font-size: 7px; }
+
+        .float-btn { display: block; top: 10px; right: 10px; bottom: auto; }
+        #hint { display: none; }
+
+        #controls { gap: 7px; padding: 9px 10px calc(9px + env(safe-area-inset-bottom)); }
+        .row { gap: 7px; }
+        .tabs { display: flex; }
+        .only-narrow { display: inline-block; }
+        /* 一次只显示一组控件，小屏也放得下 */
+        #controls.bp-formula .row[data-group="setup"],
+        #controls.bp-setup .row[data-group="formula"] { display: none; }
+        /* 手机上重排：视角+间隔一行、公式一整行、按钮一整行 */
+        #controls .f-view { order: 1; flex: 1 1 46%; min-width: 132px; }
+        #controls .f-int { order: 2; flex: 0 0 88px; }
+        #controls .f-formula { order: 3; flex: 1 1 100%; }
+        #controls .f-btns { order: 4; flex: 1 1 100%; }
+        #controls .f-code { order: 1; flex: 1 1 94px; }
+        #controls .f-type { order: 2; flex: 0 0 88px; }
+        #controls .f-setupformula { order: 3; flex: 1 1 100%; }
+        #controls .f-setupbtns { order: 4; flex: 1 1 100%; }
+        .btns button { flex: 1 1 0; padding: 9px 10px; }
+        .chk { padding: 0; flex: 0 0 auto; }
+    }
+
+    @media (max-height: 480px) and (orientation: landscape) {
+        #info { display: none; }
+        #netPanel { display: none; }
+        .float-btn { display: block; top: 8px; right: 8px; bottom: auto; }
+        #hint { display: none; }
+        #controls { padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); gap: 5px; }
+        .row { gap: 5px; }
+        input, select, button { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+    }
+</style>
+</head>
+<body>
+
+<div id="stage">
+    <canvas id="scene"></canvas>
+
+    <div id="info">
+        <h1><span class="title">3D 魔方 · 盲拧 Setup</span>
+            <button id="infoToggle" type="button">说明</button>
+        </h1>
+        <p class="sub">配色与字母取自<b>夏天盲拧坐标展开图</b>；转动时高亮所在层并标出方向。</p>
+        <p class="sub">单指：拖动方块转层 / 拖空白处转视角 · 双指：缩放</p>
+    </div>
+
+    <div id="moveHud">
+        <div id="mhMove">R</div>
+        <div class="mh-body">
+            <div id="mhFace">右层</div>
+            <div id="mhDir"></div>
+        </div>
+        <div id="mhStep"></div>
+    </div>
+
+    <div id="netPanel">
+        <h2>夏天盲拧坐标展开编码图</h2>
+        <div id="netGrid"></div>
+    </div>
+
+    <button id="netToggle" class="float-btn" type="button">编码图</button>
+
+    <div id="toast"></div>
+
+    <div id="hint">拖动方块转层 · 空白处转视角 · 滚轮/双指缩放</div>
+</div>
+
+<footer id="controls" class="bp-formula">
+    <div class="tabs" id="tabs">
+        <button class="tab active" type="button" data-tab="formula">公式</button>
+        <button class="tab" type="button" data-tab="setup">盲拧 Setup</button>
+    </div>
+    <div class="row" data-group="formula">
+        <label class="field f-view">
+            <span>视角</span>
+            <select id="viewSelect">
+                <option value="green-top-red-front" selected>绿顶红前 (斜视)</option>
+                <option value="green-top-red-front-straight">绿顶红前 (正视)</option>
+                <option value="white-top-green-front">白顶绿前</option>
+                <option value="yellow-top-blue-front">黄顶蓝前</option>
+                <option value="red-top-green-front">红顶绿前</option>
+                <option value="orange-top-white-front">橙顶白前</option>
+                <option value="default">默认等轴斜视</option>
+            </select>
+        </label>
+        <label class="field grow f-formula">
+            <span>公式</span>
+            <input type="text" id="formulaInput" value="R U R' U'" placeholder="支持 M / E / S / 小写" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <label class="field tiny f-int">
+            <span>间隔 ms</span>
+            <input type="number" id="intervalInput" value="450" min="80" max="3000" step="50" inputmode="numeric">
+        </label>
+        <div class="btns f-btns">
+            <button id="executeBtn" type="button">执行</button>
+            <button id="resetBtn" class="ghost" type="button">重置</button>
+            <label class="chk"><input type="checkbox" id="letterToggle" checked><span>字母</span></label>
+        </div>
+    </div>
+
+    <div class="row" data-group="setup">
+        <label class="field f-code">
+            <span>盲拧编码</span>
+            <select id="codeSelect"></select>
+        </label>
+        <label class="field f-type">
+            <span>类型</span>
+            <select id="typeSelect">
+                <option value="edge">棱块</option>
+                <option value="corner">角块</option>
+            </select>
+        </label>
+        <label class="field grow f-setupformula">
+            <span>Setup 公式</span>
+            <input type="text" id="setupDisplay" readonly value="/">
+        </label>
+        <div class="btns f-setupbtns">
+            <button id="setupBtn" class="warn" type="button">执行 Setup</button>
+            <button id="reverseBtn" class="ok" type="button">反向还原</button>
+            <button id="resetBtnSetup" class="ghost only-narrow" type="button">重置</button>
+        </div>
+    </div>
+</footer>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+    }
+}
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+
+    // ============================================================
+    // 1. 盲拧 Setup 数据表（夏天盲拧 JB 法）
+    // ============================================================
+    const SETUP_TABLE = {
+        'C': { edge: '/', corner: '/' },
+        'D': { edge: "S' D2 S2", corner: "B2 R2" },
+        'E': { edge: "F2 U' F2", corner: "B D' R2" },
+        'F': { edge: "B2 D S", corner: "B' R'" },
+        'G': { edge: "F2 U2 F2", corner: "l U l'" },
+        'H': { edge: "S'", corner: "R'" },
+        'I (A)': { edge: "D S2", corner: "B' R2" },
+        'J': { edge: "D' S", corner: "/" },
+        'K': { edge: "D2 S2", corner: "R B' R2" },
+        'L': { edge: "S", corner: "R' D R2" },
+        'W': { edge: "F L F'", corner: "D2 R2" },
+        'M': { edge: "D' S2", corner: "D R" },
+        'N': { edge: "D S", corner: "D' B R2" },
+        'O (B)': { edge: "S2", corner: "D' R2" },
+        'P': { edge: "D2 S", corner: "D2 R" },
+        'Q': { edge: "L' E2 L", corner: "B R2" },
+        'R': { edge: "L E' L'", corner: "R2" },
+        'S': { edge: "E L E' L'", corner: "D' R" },
+        'T': { edge: "E L' E2 L", corner: "B R'" },
+        // 原为 "E' L' E2 L'"：会把 L 层 4 个角块（含角块缓冲 UFL）一起带动，故改为 E' 接 Y
+        'X': { edge: "E' L E'2 L'", corner: "D R2" },
+        'Y': { edge: "L E'2 L'", corner: "R" },
+        'Z': { edge: "L' E L", corner: "R' D' R" }
+    };
+
+    // ============================================================
+    // 1.5 展开编码图：面 → 3×3 字母（从该面外侧正着看，第一行在最上）
+    //     绿(U) 在红(F) 上方，蓝(D) 在红下方，黄(L) 在左，白(R) 在右，橙(B) 在白右侧
+    // ============================================================
+    const FACE_LETTERS = {
+        U: [['D', 'E', 'G'], ['C', '', 'G'], ['缓冲', '缓冲', 'J']],
+        D: [['W', 'A', 'X'], ['K', '', 'B'], ['O', 'M', 'R']],
+        F: [['缓冲', '缓冲', 'L'], ['S', '', 'Q'], ['N', 'J', 'Y']],
+        B: [['H', 'F', 'F'], ['Y', '', 'W'], ['T', 'N', 'P']],
+        L: [['E', 'D', '缓冲'], ['X', '', 'T'], ['Q', 'L', 'M']],
+        R: [['K', 'H', 'I'], ['R', '', 'Z'], ['Z', 'P', 'S']]
+    };
+
+    const CHART_COLORS = {
+        U: '#00B050', D: '#0070C0', F: '#FF0000',
+        B: '#F79646', L: '#FFFF00', R: '#FFFFFF'
+    };
+
+    // 贴图朝向：n = 面法线，right / up = 从面外侧看过去的「右」「上」
+    const FACE_AXES = {
+        U: { n: [0, 1, 0],  right: [1, 0, 0],  up: [0, 0, -1] },
+        D: { n: [0, -1, 0], right: [1, 0, 0],  up: [0, 0, 1] },
+        F: { n: [0, 0, 1],  right: [1, 0, 0],  up: [0, 1, 0] },
+        B: { n: [0, 0, -1], right: [-1, 0, 0], up: [0, 1, 0] },
+        L: { n: [-1, 0, 0], right: [0, 0, 1],  up: [0, 1, 0] },
+        R: { n: [1, 0, 0],  right: [0, 0, -1], up: [0, 1, 0] }
+    };
+
+    function stickerLetter(face, x, y, z) {
+        let row, col;
+        if (face === 'U')      { row = z + 1; col = x + 1; }
+        else if (face === 'D') { row = 1 - z; col = x + 1; }
+        else if (face === 'F') { row = 1 - y; col = x + 1; }
+        else if (face === 'B') { row = 1 - y; col = 1 - x; }
+        else if (face === 'L') { row = 1 - y; col = z + 1; }
+        else                   { row = 1 - y; col = 1 - z; }
+        return FACE_LETTERS[face][row][col] || '';
+    }
+
+    // ============================================================
+    // 2. 场景 / 渲染器 / 相机
+    // ============================================================
+    const stage = document.getElementById('stage');
+    const canvas = document.getElementById('scene');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1020);
+
+    const starsGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(1600 * 3);
+    for (let i = 0; i < starPos.length; i += 3) {
+        starPos[i] = (Math.random() - 0.5) * 1800;
+        starPos[i + 1] = (Math.random() - 0.5) * 1800;
+        starPos[i + 2] = (Math.random() - 0.5) * 1800;
+    }
+    starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    scene.add(new THREE.Points(starsGeo, new THREE.PointsMaterial({
+        color: 0xffffff, size: 0.7, transparent: true, opacity: 0.85, depthWrite: false
+    })));
+
+    const cameraTarget = new THREE.Vector3(0, 0, 0);
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    // ============================================================
+    // 3. 魔方
+    // ============================================================
+    const gap = 1.02;
+    const cubieSize = 0.95;
+    const cubies = [];
+    const decals = [];
+    let activeAnim = null;
+    let runSeq = 0;                  // 公式轮次：重置时 +1 可打断正在跑的公式
+    let lettersVisible = true;
+
+    // 配色取自展开图
+    const COLORS = {
+        right: 0xffffff,   // +X 白 (R) #FFFFFF
+        left:  0xffff00,   // -X 黄 (L) #FFFF00
+        up:    0x00b050,   // +Y 绿 (U) #00B050
+        down:  0x0070c0,   // -Y 蓝 (D) #0070C0
+        front: 0xff0000,   // +Z 红 (F) #FF0000
+        back:  0xf79646,   // -Z 橙 (B) #F79646
+        inner: 0x14161c
+    };
+
+    const matCache = {};
+    function getMat(color) {
+        if (!matCache[color]) matCache[color] = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+        return matCache[color];
+    }
+
+    function faceColor(x, y, z, axis, dir) {
+        if (axis === 'x') return x === dir ? (dir === 1 ? COLORS.right : COLORS.left) : COLORS.inner;
+        if (axis === 'y') return y === dir ? (dir === 1 ? COLORS.up : COLORS.down) : COLORS.inner;
+        if (axis === 'z') return z === dir ? (dir === 1 ? COLORS.front : COLORS.back) : COLORS.inner;
+        return COLORS.inner;
+    }
+
+    // 字母贴图：透明底 + 黑字
+    const letterTexCache = {};
+    const letterMatCache = {};
+    const decalGeo = new THREE.PlaneGeometry(cubieSize * 0.92, cubieSize * 0.92);
+
+    function getLetterTexture(text) {
+        if (letterTexCache[text]) return letterTexCache[text];
+        const S = 256;
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = S;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (text.length > 1) {
+            ctx.font = '500 74px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.fillText(text, S / 2, S / 2 + 2);
+        } else {
+            ctx.font = '600 156px Arial, "Helvetica Neue", sans-serif';
+            ctx.fillText(text, S / 2, S / 2 + 6);
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        tex.needsUpdate = true;
+        letterTexCache[text] = tex;
+        return tex;
+    }
+
+    function getLetterMaterial(text) {
+        if (!letterMatCache[text]) {
+            letterMatCache[text] = new THREE.MeshBasicMaterial({
+                map: getLetterTexture(text), transparent: true, depthWrite: false, side: THREE.FrontSide
+            });
+        }
+        return letterMatCache[text];
+    }
+
+    function addLetterDecal(parent, face, x, y, z) {
+        const letter = stickerLetter(face, x, y, z);
+        if (!letter) return;
+        const ax = FACE_AXES[face];
+        const mesh = new THREE.Mesh(decalGeo, getLetterMaterial(letter));
+        const basis = new THREE.Matrix4().makeBasis(
+            new THREE.Vector3().fromArray(ax.right),
+            new THREE.Vector3().fromArray(ax.up),
+            new THREE.Vector3().fromArray(ax.n)
+        );
+        mesh.quaternion.setFromRotationMatrix(basis);
+        const off = cubieSize / 2 + 0.006;
+        mesh.position.set(ax.n[0] * off, ax.n[1] * off, ax.n[2] * off);
+        mesh.raycast = () => {};
+        mesh.visible = lettersVisible;
+        parent.add(mesh);
+        decals.push(mesh);
+    }
+
+    function buildCube() {
+        cubies.forEach(c => scene.remove(c));
+        cubies.length = 0;
+        decals.length = 0;
+
+        for (let x = -1; x <= 1; x++) {
+            for (let y = -1; y <= 1; y++) {
+                for (let z = -1; z <= 1; z++) {
+                    const group = new THREE.Group();
+                    const geo = new THREE.BoxGeometry(cubieSize, cubieSize, cubieSize);
+                    const mesh = new THREE.Mesh(geo, [
+                        getMat(faceColor(x, y, z, 'x', 1)),
+                        getMat(faceColor(x, y, z, 'x', -1)),
+                        getMat(faceColor(x, y, z, 'y', 1)),
+                        getMat(faceColor(x, y, z, 'y', -1)),
+                        getMat(faceColor(x, y, z, 'z', 1)),
+                        getMat(faceColor(x, y, z, 'z', -1))
+                    ]);
+
+                    const line = new THREE.LineSegments(
+                        new THREE.EdgesGeometry(geo),
+                        new THREE.LineBasicMaterial({ color: 0x000000 })
+                    );
+                    line.raycast = () => {};
+                    mesh.add(line);
+
+                    group.add(mesh);
+                    group.userData.mesh = mesh;
+
+                    if (x === 1)  addLetterDecal(group, 'R', x, y, z);
+                    if (x === -1) addLetterDecal(group, 'L', x, y, z);
+                    if (y === 1)  addLetterDecal(group, 'U', x, y, z);
+                    if (y === -1) addLetterDecal(group, 'D', x, y, z);
+                    if (z === 1)  addLetterDecal(group, 'F', x, y, z);
+                    if (z === -1) addLetterDecal(group, 'B', x, y, z);
+
+                    group.position.set(x * gap, y * gap, z * gap);
+                    scene.add(group);
+                    cubies.push(group);
+                }
+            }
+        }
+    }
+    buildCube();
+
+    // ============================================================
+    // 3.5 转动提示：高亮层 + 方向弧线 + 顶部文字
+    // ============================================================
+    const UP_VEC = new THREE.Vector3(0, 1, 0);
+
+    const LAYER_MOVES = {
+        x: { '1': ['R', '右层'], '-1': ['L', '左层'], '0': ['M', '中层 M'], '1,0': ['r', '右两层'], '-1,0': ['l', '左两层'], 'all': ['x', '整体绕 X 轴'] },
+        y: { '1': ['U', '上层'], '-1': ['D', '下层'], '0': ['E', '中层 E'], '1,0': ['u', '上两层'], '-1,0': ['d', '下两层'], 'all': ['y', '整体绕 Y 轴'] },
+        z: { '1': ['F', '前层'], '-1': ['B', '后层'], '0': ['S', '中层 S'], '1,0': ['f', '前两层'], '-1,0': ['b', '后两层'], 'all': ['z', '整体绕 Z 轴'] }
+    };
+
+    function refSignFor(axis, layers) {
+        if (layers.length === 3) return 1;
+        if (layers.length === 2) return layers[0] === 1 ? 1 : -1;
+        if (layers[0] === 0) return axis === 'z' ? 1 : -1;
+        return layers[0] === 1 ? 1 : -1;
+    }
+
+    function describeMove(axis, layers, angleDeg) {
+        const key = layers.length === 3 ? 'all' : layers.join(',');
+        const entry = (LAYER_MOVES[axis] || {})[key] || ['?', '未知层'];
+        const half = Math.abs(angleDeg) >= 179;
+        const cw = refSignFor(axis, layers) * angleDeg < 0;
+        let hint;
+        if (layers.length === 3) hint = '从 +' + axis.toUpperCase() + ' 一侧看';
+        else if (layers[0] === 0) hint = '与 ' + (axis === 'x' ? 'L' : axis === 'y' ? 'D' : 'F') + ' 面同向';
+        else hint = '从该面外侧看';
+        return {
+            token: entry[0] + (half ? '2' : cw ? '' : "'"),
+            faceName: entry[1],
+            dirText: half ? '180° 转半圈' : (cw ? '顺时针 ↻' : '逆时针 ↺'),
+            hint
+        };
+    }
+
+    const hudEl = document.getElementById('moveHud');
+    const hudMoveEl = document.getElementById('mhMove');
+    const hudFaceEl = document.getElementById('mhFace');
+    const hudDirEl = document.getElementById('mhDir');
+    const hudStepEl = document.getElementById('mhStep');
+    let hudHideTimer = null;
+
+    function showMoveHud(axis, layers, angleDeg, meta) {
+        const d = describeMove(axis, layers, angleDeg);
+        hudMoveEl.textContent = d.token;
+        hudFaceEl.textContent = d.faceName;
+        hudDirEl.innerHTML = '方向：<b>' + d.dirText + '</b><span class="mh-hint"> · ' + d.hint + '</span>';
+        hudStepEl.textContent = (meta && meta.step) ? ('第 ' + meta.step + ' / ' + meta.total + ' 步') : '手动拖拽';
+        if (hudHideTimer) { clearTimeout(hudHideTimer); hudHideTimer = null; }
+        hudEl.classList.add('show');
+    }
+
+    function hideMoveHud(delay) {
+        if (hudHideTimer) clearTimeout(hudHideTimer);
+        hudHideTimer = setTimeout(() => { hudEl.classList.remove('show'); hudHideTimer = null; }, delay || 0);
+    }
+
+    // 轻提示：替代 alert()，不打断页面
+    let toastTimer = null;
+    function toast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+    }
+
+    // 提亮正在转的那一层
+    const brightMats = new Map();
+    function brighterMat(mat) {
+        if (!brightMats.has(mat)) {
+            const c = mat.color.clone().lerp(new THREE.Color(0xffffff), 0.33);
+            brightMats.set(mat, new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+        }
+        return brightMats.get(mat);
+    }
+
+    function setLayerHighlight(list, on) {
+        list.forEach(g => {
+            const mesh = g.userData.mesh;
+            if (!mesh) return;
+            if (on) {
+                if (!mesh.userData.baseMat) {
+                    mesh.userData.baseMat = mesh.material;
+                    mesh.material = mesh.material.map(brighterMat);
+                }
+            } else if (mesh.userData.baseMat) {
+                mesh.material = mesh.userData.baseMat;
+                delete mesh.userData.baseMat;
+            }
+        });
+    }
+
+    // 方向弧线 + 箭头：画在“屏幕平面”里，所以不管转轴朝哪，
+    // 看上去都和正对镜头的 F 面一样，是一段完整的圆弧在扫过
+    const ARC_COLOR = 0x4ad9ff;
+    const TIP_COLOR = 0xffd166;
+
+    function createLayerGuide(axis, layers, angleDeg) {
+        const a = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+
+        const layer = layers.length === 3 ? 0 : layers[0];
+        const center = a.clone().multiplyScalar(layer * gap);
+        const r = layers.length === 3 ? 2.5 : 1.62;
+
+        // 视平面基向量（屏幕的右、上）
+        camera.updateMatrixWorld(true);
+        const ax = new THREE.Vector3(), ay = new THREE.Vector3();
+        camera.matrixWorld.extractBasis(ax, ay, new THREE.Vector3());
+        ax.normalize(); ay.normalize();
+
+        // 圆弧的扫过方向：轴朝向镜头且角度为正 → 屏幕上逆时针
+        const spin = Math.sign(a.dot(camDir) * angleDeg) || 1;
+        const delta = spin * Math.abs(angleDeg) * Math.PI / 180;
+        const phi0 = Math.PI / 2;                 // 从正上方起笔
+
+        const pts = [];
+        const N = 48;
+        for (let i = 0; i <= N; i++) {
+            const phi = phi0 + delta * i / N;
+            pts.push(center.clone()
+                .addScaledVector(ax, Math.cos(phi) * r)
+                .addScaledVector(ay, Math.sin(phi) * r));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const arcGeo = new THREE.TubeGeometry(curve, Math.max(12, Math.round(Math.abs(angleDeg) / 2)), 0.038, 8, false);
+        const arc = new THREE.Mesh(arcGeo, new THREE.MeshBasicMaterial({
+            color: ARC_COLOR, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false
+        }));
+
+        const startDot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.085, 12, 10),
+            new THREE.MeshBasicMaterial({ color: ARC_COLOR, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false })
+        );
+        startDot.position.copy(center)
+            .addScaledVector(ax, Math.cos(phi0) * r)
+            .addScaledVector(ay, Math.sin(phi0) * r);
+
+        const tip = new THREE.Mesh(
+            new THREE.ConeGeometry(0.2, 0.55, 18),
+            new THREE.MeshBasicMaterial({ color: TIP_COLOR, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false })
+        );
+
+        const group = new THREE.Group();
+        group.add(arc, startDot, tip);
+        group.traverse(o => { o.renderOrder = 10; });
+        scene.add(group);
+
+        const meshes = [arc, startDot, tip];
+        const g = {
+            group, tip, center, ax, ay, r, phi0, delta, meshes
+        };
+        updateGuide(g, 0);
+        return g;
+    }
+
+    // t: 0..1 的转动进度
+    function updateGuide(g, t) {
+        const phi = g.phi0 + g.delta * t;
+        const c = Math.cos(phi), s = Math.sin(phi);
+        g.tip.position.copy(g.center)
+            .addScaledVector(g.ax, c * g.r)
+            .addScaledVector(g.ay, s * g.r);
+        const tangent = new THREE.Vector3()
+            .addScaledVector(g.ax, -s)
+            .addScaledVector(g.ay, c)
+            .multiplyScalar(g.delta >= 0 ? 1 : -1)
+            .normalize();
+        g.tip.quaternion.setFromUnitVectors(UP_VEC, tangent);
+    }
+
+    function disposeGuide(g) {
+        if (!g) return;
+        scene.remove(g.group);
+        g.meshes.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+    }
+
+    function endTurn() {
+        const a = activeAnim;
+        if (!a) return;
+        if (a.cubies) setLayerHighlight(a.cubies, false);
+        if (a.guide) { disposeGuide(a.guide); a.guide = null; }
+        hideMoveHud(180);
+    }
+
+    // ============================================================
+    // 4. 旋转动画
+    // ============================================================
+    function rotateLayers(axis, layers, angleDeg, duration, meta) {
+        if (activeAnim) finishAnim();
+        if (!duration) duration = 260;
+        if (!meta) meta = {};
+
+        const angle = angleDeg * Math.PI / 180;
+        const axisVec = axis === 'x' ? new THREE.Vector3(1, 0, 0)
+                      : axis === 'y' ? new THREE.Vector3(0, 1, 0)
+                      : new THREE.Vector3(0, 0, 1);
+
+        const layerCubies = cubies.filter(c => {
+            const coord = c.position[axis] / gap;
+            return layers.some(layer => Math.abs(coord - layer) < 0.1);
+        });
+        if (layerCubies.length === 0) return Promise.resolve();
+
+        const guide = createLayerGuide(axis, layers, angleDeg);
+        setLayerHighlight(layerCubies, true);
+        showMoveHud(axis, layers, angleDeg, meta);
+
+
+        const startPos = layerCubies.map(c => c.position.clone());
+        const startQuat = layerCubies.map(c => c.quaternion.clone());
+
+        const rotQuat = new THREE.Quaternion().setFromAxisAngle(axisVec, angle);
+        const endPos = startPos.map(p => p.clone().applyQuaternion(rotQuat));
+        const endQuat = startQuat.map(q => q.clone().premultiply(rotQuat));
+
+        return new Promise(resolve => {
+            activeAnim = {
+                cubies: layerCubies, startPos, endPos, startQuat, endQuat,
+                startTime: performance.now(), duration, angle, guide, resolve
+            };
+        });
+    }
+
+    function finishAnim() {
+        if (!activeAnim) return;
+        const a = activeAnim;
+        a.cubies.forEach((c, i) => {
+            c.position.copy(a.endPos[i]);
+            c.quaternion.copy(a.endQuat[i]);
+        });
+        snapPositions();
+        endTurn();
+        a.resolve();
+        activeAnim = null;
+    }
+
+    function snapPositions() {
+        cubies.forEach(c => {
+            ['x', 'y', 'z'].forEach(ax => {
+                const v = c.position[ax] / gap;
+                const r = Math.round(v);
+                if (Math.abs(v - r) < 0.01) c.position[ax] = r * gap;
+            });
+        });
+    }
+
+    function updateAnim() {
+        if (!activeAnim) return;
+        const a = activeAnim;
+        const t = Math.min((performance.now() - a.startTime) / a.duration, 1);
+
+        if (t >= 1) {
+            a.cubies.forEach((c, i) => {
+                c.position.copy(a.endPos[i]);
+                c.quaternion.copy(a.endQuat[i]);
+            });
+            snapPositions();
+            endTurn();
+            a.resolve();
+            activeAnim = null;
+            return;
+        }
+
+        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        a.cubies.forEach((c, i) => {
+            c.position.lerpVectors(a.startPos[i], a.endPos[i], e);
+            THREE.Quaternion.slerp(a.startQuat[i], a.endQuat[i], c.quaternion, e);
+        });
+        if (a.guide) updateGuide(a.guide, e);
+    }
+
+    // ============================================================
+    // 5. 公式解析
+    // ============================================================
+    async function executeFormula(formula, intervalMs) {
+        const tokens = formula.trim().split(/\s+/).filter(Boolean);
+        const totalMoves = tokens.filter(t => t !== '/').length;
+        let stepCount = 0;
+        const myRun = ++runSeq;          // 重置 / 新公式会让旧的一轮自动退出
+
+        for (const token of tokens) {
+            if (myRun !== runSeq) return;
+            if (token === '/') continue;
+            while (activeAnim) await new Promise(r => setTimeout(r, 10));
+            if (myRun !== runSeq) return;
+
+            const base = token[0];
+            const suffix = token.slice(1);
+
+            let axis, layers, baseAngle;
+            switch (base) {
+                case 'R': axis = 'x'; layers = [1];  baseAngle = -90; break;
+                case 'L': axis = 'x'; layers = [-1]; baseAngle = 90;  break;
+                case 'U': axis = 'y'; layers = [1];  baseAngle = -90; break;
+                case 'D': axis = 'y'; layers = [-1]; baseAngle = 90;  break;
+                case 'F': axis = 'z'; layers = [1];  baseAngle = -90; break;
+                case 'B': axis = 'z'; layers = [-1]; baseAngle = 90;  break;
+                case 'M': axis = 'x'; layers = [0];  baseAngle = 90;  break;
+                case 'E': axis = 'y'; layers = [0];  baseAngle = 90;  break;
+                case 'S': axis = 'z'; layers = [0];  baseAngle = -90; break;
+                case 'r': axis = 'x'; layers = [1, 0]; baseAngle = -90; break;
+                case 'l': axis = 'x'; layers = [-1, 0]; baseAngle = 90; break;
+                case 'u': axis = 'y'; layers = [1, 0]; baseAngle = -90; break;
+                case 'd': axis = 'y'; layers = [-1, 0]; baseAngle = 90; break;
+                case 'f': axis = 'z'; layers = [1, 0]; baseAngle = -90; break;
+                case 'b': axis = 'z'; layers = [-1, 0]; baseAngle = 90; break;
+                case 'x': axis = 'x'; layers = [-1, 0, 1]; baseAngle = -90; break;
+                case 'y': axis = 'y'; layers = [-1, 0, 1]; baseAngle = -90; break;
+                case 'z': axis = 'z'; layers = [-1, 0, 1]; baseAngle = -90; break;
+                default: console.warn('忽略未知操作:', token); continue;
+            }
+
+            let angle = baseAngle;
+            if (suffix.includes('2')) angle = baseAngle * 2;
+            else if (suffix === "'") angle = -baseAngle;
+
+            await rotateLayers(axis, layers, angle,
+                Math.min(700, Math.max(320, intervalMs * 0.9)),
+                { step: ++stepCount, total: totalMoves });
+            await new Promise(r => setTimeout(r, Math.max(110, intervalMs * 0.5)));
+        }
+
+    }
+
+    function invertFormula(formula) {
+        if (formula === '/' || formula.trim() === '') return '/';
+        return formula.trim().split(/\s+/).reverse().map(t => {
+            if (t.includes('2')) return t;
+            if (t.endsWith("'")) return t.slice(0, -1);
+            return t + "'";
+        }).join(' ');
+    }
+
+    // ============================================================
+    // 6. 相机：按可用区域自动取景 + 手势
+    // ============================================================
+    const VIEW_PRESETS = {
+        'green-top-red-front': { pos: new THREE.Vector3(3, 3, 6), up: new THREE.Vector3(0, 1, 0) },
+        'green-top-red-front-straight': { pos: new THREE.Vector3(0, 0, 6), up: new THREE.Vector3(0, 1, 0) },
+        'white-top-green-front': { pos: new THREE.Vector3(0, 6, 0), up: new THREE.Vector3(1, 0, 0) },
+        'yellow-top-blue-front': { pos: new THREE.Vector3(0, -6, 0), up: new THREE.Vector3(-1, 0, 0) },
+        'red-top-green-front': { pos: new THREE.Vector3(0, 6, 0), up: new THREE.Vector3(0, 0, 1) },
+        'orange-top-white-front': { pos: new THREE.Vector3(6, 0, 0), up: new THREE.Vector3(0, 0, -1) },
+        'default': { pos: new THREE.Vector3(5, 5, 5), up: new THREE.Vector3(0, 1, 0) }
+    };
+
+    const CUBE_RADIUS = 2.25;                 // 取景用的魔方半径
+    const ZOOM_MIN = 0.55, ZOOM_MAX = 2.4;
+
+    let camDir = new THREE.Vector3(3, 3, 6).normalize();
+    let camUp = new THREE.Vector3(0, 1, 0);
+    let zoom = 1;
+
+    // 让魔方正好装进「舞台」：横屏、竖屏、手机都适用
+    function fitDistance() {
+        const vFov = camera.fov * Math.PI / 180;
+        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+        const dv = CUBE_RADIUS / Math.sin(vFov / 2);
+        const dh = CUBE_RADIUS / Math.sin(hFov / 2);
+        // 舞台很矮（横屏手机）时收紧边距，别把魔方缩得太小
+        const margin = stage.clientHeight < 340 ? 1.03 : 1.18;
+        return Math.max(dv, dh) * margin;
+    }
+
+    function applyCamera() {
+        camera.position.copy(camDir).multiplyScalar(fitDistance() * zoom);
+        camera.up.copy(camUp);
+        camera.lookAt(cameraTarget);
+    }
+
+    function setView(name) {
+        if (activeAnim) finishAnim();
+        const p = VIEW_PRESETS[name];
+        if (!p) return;
+        camDir.copy(p.pos).normalize();
+        camUp.copy(p.up);
+        zoom = 1;
+        applyCamera();
+    }
+    function resizeRenderer() {
+        const w = stage.clientWidth, h = stage.clientHeight;
+        if (!w || !h) return;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        applyCamera();
+    }
+
+    // ---------- 指针 / 触摸 ----------
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const pointers = new Map();
+    let mode = null;          // 'layer' | 'orbit'
+    let dragStart = null;
+    let pinch = null;
+
+    function toNDC(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            nx: ((clientX - rect.left) / rect.width) * 2 - 1,
+            ny: -((clientY - rect.top) / rect.height) * 2 + 1
+        };
+    }
+
+    function pointerDistance() {
+        const arr = [...pointers.values()];
+        if (arr.length < 2) return 0;
+        return Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    }
+
+    function screenDeltaToWorld(dx, dy) {
+        const camRight = new THREE.Vector3();
+        const camUp = new THREE.Vector3();
+        camera.matrixWorld.extractBasis(camRight, camUp, new THREE.Vector3());
+        camRight.normalize(); camUp.normalize();
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) return new THREE.Vector3(0, 0, 0);
+        return new THREE.Vector3()
+            .addScaledVector(camRight, dx / len)
+            .addScaledVector(camUp, -dy / len)
+            .normalize();
+    }
+
+    function onPointerDown(e) {
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (pointers.size === 2) {           // 双指：进入缩放
+            mode = null; dragStart = null;
+            pinch = { dist: pointerDistance(), zoom };
+            return;
+        }
+        if (pointers.size > 2) return;
+        if (activeAnim) return;
+
+        const sc = toNDC(e.clientX, e.clientY);
+        ndc.set(sc.nx, sc.ny);
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(cubies, true).filter(h => h.face);
+
+        if (hits.length > 0) {
+            const hit = hits[0];
+            const worldNormal = hit.face.normal.clone()
+                .applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld))
+                .normalize();
+            mode = 'layer';
+            dragStart = {
+                x: e.clientX, y: e.clientY,
+                pointWorld: hit.point.clone(), normalWorld: worldNormal
+            };
+        } else {
+            mode = 'orbit';
+            dragStart = { x: e.clientX, y: e.clientY };
+        }
+    }
+
+    function onPointerMove(e) {
+        if (!pointers.has(e.pointerId)) return;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (pointers.size >= 2 && pinch) {   // 双指缩放
+            const d = pointerDistance();
+            if (pinch.dist > 0 && d > 0) {
+                zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinch.zoom * (pinch.dist / d)));
+                applyCamera();
+            }
+            return;
+        }
+
+        if (!mode || !dragStart) return;
+        const dx = e.clientX - dragStart.x;
+        const dy = e.clientY - dragStart.y;
+
+        if (mode === 'layer') {
+            if (Math.hypot(dx, dy) < 14) return;
+            const dragWorldDir = screenDeltaToWorld(dx, dy);
+
+            const cross = new THREE.Vector3().crossVectors(dragStart.normalWorld, dragWorldDir);
+            if (cross.length() < 0.15) return;
+            cross.normalize();
+
+            const ax = Math.abs(cross.x), ay = Math.abs(cross.y), az = Math.abs(cross.z);
+            let rotAxis, sign;
+            if (ax >= ay && ax >= az) { rotAxis = 'x'; sign = cross.x > 0 ? 1 : -1; }
+            else if (ay >= ax && ay >= az) { rotAxis = 'y'; sign = cross.y > 0 ? 1 : -1; }
+            else { rotAxis = 'z'; sign = cross.z > 0 ? 1 : -1; }
+
+            const p = dragStart.pointWorld;
+            const coord = rotAxis === 'x' ? p.x / gap : (rotAxis === 'y' ? p.y / gap : p.z / gap);
+            const layer = Math.max(-1, Math.min(1, Math.round(coord)));
+
+            mode = null; dragStart = null;
+            rotateLayers(rotAxis, [layer], 90 * sign, 460);
+        } else {                              // 转视角
+            camDir.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(camUp, -dx * 0.0075));
+            const right = new THREE.Vector3().crossVectors(camDir, camUp);
+            if (right.lengthSq() > 1e-6) {
+                right.normalize();
+                const q = new THREE.Quaternion().setFromAxisAngle(right, -dy * 0.0075);
+                camDir.applyQuaternion(q);
+                camUp.applyQuaternion(q);
+            }
+            camDir.normalize();
+            if (Math.abs(camDir.dot(camUp)) > 0.995) camUp.set(0, 1, 0);
+            applyCamera();
+        }
+    }
+
+    function onPointerUp(e) {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinch = null;
+        if (pointers.size === 0) { mode = null; dragStart = null; }
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('lostpointercapture', onPointerUp);
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = 1 + Math.sign(e.deltaY) * 0.12;
+        zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * factor));
+        applyCamera();
+    }, { passive: false });
+
+    // ============================================================
+    // 7. UI
+    // ============================================================
+    (function buildNetPanel() {
+        const grid = document.getElementById('netGrid');
+        const layout = [
+            [null, 'U', null, null],
+            ['L', 'F', 'R', 'B'],
+            [null, 'D', null, null]
+        ];
+        layout.forEach(rowArr => rowArr.forEach(face => {
+            const cell = document.createElement('div');
+            cell.className = 'net-cell' + (face ? '' : ' empty');
+            if (face) {
+                cell.style.background = CHART_COLORS[face];
+                FACE_LETTERS[face].forEach(r => {
+                    const line = document.createElement('div');
+                    line.className = 'net-row';
+                    r.forEach(ch => {
+                        const s = document.createElement('span');
+                        s.className = 'net-ltr' + (ch && ch.length > 1 ? ' buf' : '');
+                        s.textContent = ch || '';
+                        line.appendChild(s);
+                    });
+                    cell.appendChild(line);
+                });
+            }
+            grid.appendChild(cell);
+        }));
+    })();
+
+    const codeSelect = document.getElementById('codeSelect');
+    Object.keys(SETUP_TABLE).forEach(k => {
+        const opt = document.createElement('option');
+        opt.value = k; opt.textContent = k;
+        codeSelect.appendChild(opt);
+    });
+    codeSelect.value = 'E';        // 默认给一个 Setup 里有整面转动的编码，点一下就能看到效果
+
+    const setupDisplay = document.getElementById('setupDisplay');
+    const typeSelect = document.getElementById('typeSelect');
+
+    function updateSetupDisplay() {
+        setupDisplay.value = SETUP_TABLE[codeSelect.value][typeSelect.value];
+    }
+    codeSelect.addEventListener('change', updateSetupDisplay);
+    typeSelect.addEventListener('change', updateSetupDisplay);
+    updateSetupDisplay();
+
+    const getInterval = (fallback) =>
+        Math.max(80, parseInt(document.getElementById('intervalInput').value, 10) || fallback);
+
+    document.getElementById('setupBtn').addEventListener('click', () => {
+        const formula = SETUP_TABLE[codeSelect.value][typeSelect.value];
+        if (formula === '/') return toast(codeSelect.value + ' 不需要 Setup');
+        executeFormula(formula, getInterval(450));
+    });
+
+    document.getElementById('reverseBtn').addEventListener('click', () => {
+        const formula = SETUP_TABLE[codeSelect.value][typeSelect.value];
+        if (formula === '/') return toast(codeSelect.value + ' 不需要 Setup，无需还原');
+        executeFormula(invertFormula(formula), getInterval(450));
+    });
+
+    document.getElementById('viewSelect').addEventListener('change', e => setView(e.target.value));
+
+    document.getElementById('executeBtn').addEventListener('click', () => {
+        const formula = document.getElementById('formulaInput').value;
+        if (!formula.trim()) return toast('请先输入公式');
+        executeFormula(formula, getInterval(500));
+    });
+
+    // 重置：打断正在跑的公式、复原魔方，并把视角恢复到「绿顶红前」
+    function resetAll() {
+        runSeq++;                       // 让正在跑的公式在下一步退出
+        if (activeAnim) finishAnim();
+        buildCube();
+        hideMoveHud(0);
+        setView('green-top-red-front');
+        const vs = document.getElementById('viewSelect');
+        if (vs) vs.value = 'green-top-red-front';
+    }
+    document.getElementById('resetBtn').addEventListener('click', resetAll);
+    document.getElementById('resetBtnSetup').addEventListener('click', resetAll);
+
+    document.getElementById('letterToggle').addEventListener('change', e => {
+        lettersVisible = e.target.checked;
+        decals.forEach(d => d.visible = lettersVisible);
+    });
+
+
+    document.getElementById('formulaInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') document.getElementById('executeBtn').click();
+    });
+
+    // 手机：说明折叠 + 编码图开关
+    const infoEl = document.getElementById('info');
+    if (window.matchMedia('(max-width: 820px)').matches) infoEl.classList.add('collapsed');
+    document.getElementById('infoToggle').addEventListener('click', () => infoEl.classList.toggle('collapsed'));
+    document.getElementById('netToggle').addEventListener('click', () => {
+        document.getElementById('netPanel').classList.toggle('show');
+    });
+
+    // 手机上「公式 / 盲拧」切换
+    const controlsEl = document.getElementById('controls');
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+            controlsEl.classList.toggle('bp-setup', tab.dataset.tab === 'setup');
+            controlsEl.classList.toggle('bp-formula', tab.dataset.tab === 'formula');
+        });
+    });
+
+    // ============================================================
+    // 8. 启动
+    // ============================================================
+    resizeRenderer();
+    setView('green-top-red-front');
+
+    if (window.ResizeObserver) new ResizeObserver(resizeRenderer).observe(stage);
+    window.addEventListener('orientationchange', () => setTimeout(resizeRenderer, 250));
+    window.addEventListener('resize', resizeRenderer);
+
+    (function loop() {
+        requestAnimationFrame(loop);
+        updateAnim();
+        renderer.render(scene, camera);
+    })();
+</script>
+</body>
+</html>
