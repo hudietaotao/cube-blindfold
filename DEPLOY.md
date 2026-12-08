@@ -36,7 +36,7 @@ npx wrangler pages deploy deploy --project-name=cube-blindfold
 
 ```jsonc
 {
-  "name": "cube-blindfold-demo",
+  "name": "cube-blindfold",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./deploy" }
 }
@@ -47,7 +47,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-完成后地址是 `https://cube-blindfold-demo.<你的子域>.workers.dev`。
+完成后地址是 `https://cube-blindfold.<你的子域>.workers.dev`。
 
 ---
 

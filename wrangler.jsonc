@@ -1,7 +1,8 @@
 {
   // 仅托管静态资源（Workers Static Assets）
   // 部署：npx wrangler deploy
-  "name": "cube-blindfold-demo",
+  // name 必须与 Cloudflare 上的 Worker/项目名一致，否则部署会报 name 不匹配
+  "name": "cube-blindfold",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./deploy"
